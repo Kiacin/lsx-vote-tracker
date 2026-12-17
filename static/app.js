@@ -13,6 +13,8 @@
     "#c084fc",
   ];
 
+  const VND_PER_VOTE = 300; // 3.000đ / 10 vote
+
   const MINUTE_WINDOWS = [
     { key: "1m", label: "1P" },
     { key: "5m", label: "5P" },
@@ -20,23 +22,16 @@
     { key: "30m", label: "30P" },
   ];
 
-  const HOUR_WINDOWS = [
-    { key: "1h", label: "1H" },
-    { key: "3h", label: "3H" },
-    { key: "12h", label: "12H" },
-    { key: "24h", label: "24H" },
-  ];
-
   const state = {
     groups: [],
     historySpanSec: 0,
     selectedEventId: "all",
-    activeView: "leaderboard", // 'leaderboard' | 'hourly' | 'charts'
+    activeView: "leaderboard", // 'leaderboard' | 'minutes' | 'charts'
     searchQuery: "",
     sortBy: "points",
     onlyMoving: false,
-    hourlySearchQuery: "",
-    hourlySortBy: "w_1h",
+    minutesSearchQuery: "",
+    minutesSortBy: "w_1m",
     autoRefresh: true,
     pollIntervalMs: DEFAULT_POLL_MS,
     nextFetchAt: Date.now() + DEFAULT_POLL_MS,
@@ -66,22 +61,22 @@
     statCandidates: document.getElementById("statCandidates"),
     statTotalVotes: document.getElementById("statTotalVotes"),
     statMoving: document.getElementById("statMoving"),
-    statHistorySpan: document.getElementById("statHistorySpan"),
+    statTotalMoney: document.getElementById("statTotalMoney"),
     tabLeaderboardBtn: document.getElementById("tabLeaderboardBtn"),
-    tabHourlyBtn: document.getElementById("tabHourlyBtn"),
+    tabMinutesBtn: document.getElementById("tabMinutesBtn"),
     tabChartsBtn: document.getElementById("tabChartsBtn"),
     leaderboardView: document.getElementById("leaderboardView"),
-    hourlyView: document.getElementById("hourlyView"),
+    minutesView: document.getElementById("minutesView"),
     chartsView: document.getElementById("chartsView"),
     categoryTabs: document.getElementById("categoryTabs"),
     searchInput: document.getElementById("searchInput"),
     sortSelect: document.getElementById("sortSelect"),
     onlyMovingCheck: document.getElementById("onlyMovingCheck"),
     groupsContainer: document.getElementById("groupsContainer"),
-    hourlySearchInput: document.getElementById("hourlySearchInput"),
-    hourlySortSelect: document.getElementById("hourlySortSelect"),
-    hourlySpanTag: document.getElementById("hourlySpanTag"),
-    hourlyListContainer: document.getElementById("hourlyListContainer"),
+    minutesSearchInput: document.getElementById("minutesSearchInput"),
+    minutesSortSelect: document.getElementById("minutesSortSelect"),
+    minutesSpanTag: document.getElementById("minutesSpanTag"),
+    minutesListContainer: document.getElementById("minutesListContainer"),
     chartSubtitle: document.getElementById("chartSubtitle"),
     chartRangeGroup: document.getElementById("chartRangeGroup"),
     chartModeGroup: document.getElementById("chartModeGroup"),
@@ -97,6 +92,25 @@
   function formatNumber(val) {
     if (typeof val !== "number" || Number.isNaN(val)) return "--";
     return numberFmt.format(val);
+  }
+
+  function formatMoneyFromVotes(votes) {
+    if (typeof votes !== "number" || Number.isNaN(votes)) return "--";
+    return `${numberFmt.format(Math.round(votes * VND_PER_VOTE))}đ`;
+  }
+
+  function formatCompactMoney(votes) {
+    if (typeof votes !== "number" || Number.isNaN(votes)) return "--";
+    const vnd = Math.round(votes * VND_PER_VOTE);
+    const abs = Math.abs(vnd);
+    const sign = vnd > 0 ? "+" : vnd < 0 ? "-" : "";
+    if (abs >= 1_000_000) {
+      return `${sign}${(abs / 1_000_000).toFixed(2).replace(".", ",")}tr`;
+    }
+    if (abs >= 1_000) {
+      return `${sign}${Math.round(abs / 1_000)}k`;
+    }
+    return `${sign}${abs}đ`;
   }
 
   function formatDuration(sec) {
@@ -293,6 +307,11 @@
       ptsEl.textContent = formatNumber(c.points);
       info.appendChild(ptsEl);
 
+      const moneyEl = document.createElement("div");
+      moneyEl.className = "podium-money mono";
+      moneyEl.textContent = `~${formatMoneyFromVotes(c.points)}`;
+      info.appendChild(moneyEl);
+
       const gapEl = document.createElement("div");
       gapEl.className = "podium-gap mono";
       if (rank === 1 && typeof top3[1].points === "number" && typeof c.points === "number") {
@@ -345,6 +364,9 @@
       const leaderPoints = rawCandidates.length && typeof rawCandidates[0].points === "number"
         ? rawCandidates[0].points
         : 0;
+      const runnerUpPoints = rawCandidates.length > 1 && typeof rawCandidates[1].points === "number"
+        ? rawCandidates[1].points
+        : 0;
 
       const rankedCandidates = rawCandidates.map((c, rIdx) => ({
         ...c,
@@ -367,11 +389,6 @@
         filtered = [...filtered].sort((a, b) => (b.delta ?? -Infinity) - (a.delta ?? -Infinity));
       } else if (state.sortBy === "rate") {
         filtered = [...filtered].sort((a, b) => computeRatePerMin(b) - computeRatePerMin(a));
-      } else if (state.sortBy.startsWith("w_")) {
-        const wLabel = state.sortBy.slice(2);
-        filtered = [...filtered].sort(
-          (a, b) => (getWindowDelta(b, wLabel) ?? -Infinity) - (getWindowDelta(a, wLabel) ?? -Infinity)
-        );
       }
 
       if (!filtered.length && (query || state.onlyMoving)) {
@@ -512,8 +529,8 @@
         progCol.appendChild(barMeta);
         row.appendChild(progCol);
 
-        // 1p / 5p / 10p / 30p windows column (cộng dồn từ mốc sớm nhất khi chưa đủ phút)
-        row.appendChild(buildWindowsGrid(c, MINUTE_WINDOWS, "windows-col"));
+        // Quy đổi tiền (3.000đ / 10 vote = 300đ / vote)
+        row.appendChild(buildMoneyGrid(c, leaderPoints, runnerUpPoints));
 
         const ptsCol = document.createElement("div");
         ptsCol.className = "points-col";
@@ -551,6 +568,79 @@
     }
 
     updateSummary(visibleCandidateCount, visibleVotesSum, visibleMovingCount);
+  }
+
+  function buildMoneyGrid(candidate, leaderPoints, runnerUpPoints) {
+    const col = document.createElement("div");
+    col.className = "money-col";
+
+    // 1. Tổng tiền đã nạp ước tính
+    const totalBox = document.createElement("div");
+    totalBox.className = "money-box total";
+    totalBox.title = "Ước tính theo giá 3.000đ / 10 vote (300đ / vote)";
+    const totalLbl = document.createElement("span");
+    totalLbl.className = "win-label mono";
+    totalLbl.textContent = "TIỀN (3K/10V)";
+    const totalVal = document.createElement("span");
+    totalVal.className = "money-val gold mono";
+    totalVal.textContent = formatMoneyFromVotes(candidate.points);
+    totalBox.appendChild(totalLbl);
+    totalBox.appendChild(totalVal);
+    col.appendChild(totalBox);
+
+    // 2. Cách biệt quy đổi ra tiền
+    const gapBox = document.createElement("div");
+    gapBox.className = "money-box";
+    const gapLbl = document.createElement("span");
+    gapLbl.className = "win-label mono";
+    const gapVal = document.createElement("span");
+    gapVal.className = "money-val mono";
+
+    if (candidate.baseRank === 1) {
+      gapLbl.textContent = "HƠN #2";
+      const diff = typeof candidate.points === "number" ? Math.max(0, candidate.points - runnerUpPoints) : 0;
+      gapVal.classList.add("up");
+      gapVal.textContent = `+${formatMoneyFromVotes(diff)}`;
+    } else if (typeof candidate.points === "number") {
+      gapLbl.textContent = "KÉM #1";
+      const diff = Math.max(0, leaderPoints - candidate.points);
+      gapVal.classList.add("gap");
+      gapVal.textContent = `-${formatMoneyFromVotes(diff)}`;
+    } else {
+      gapLbl.textContent = "CHÊNH";
+      gapVal.classList.add("flat");
+      gapVal.textContent = "--";
+    }
+    gapBox.appendChild(gapLbl);
+    gapBox.appendChild(gapVal);
+    col.appendChild(gapBox);
+
+    // 3. Tiền vừa bơm ở nhịp gần nhất
+    const deltaBox = document.createElement("div");
+    deltaBox.className = "money-box";
+    const deltaLbl = document.createElement("span");
+    deltaLbl.className = "win-label mono";
+    deltaLbl.textContent = "VỪA BƠM";
+    const deltaVal = document.createElement("span");
+    deltaVal.className = "money-val mono";
+
+    if (candidate.has_baseline && typeof candidate.delta === "number") {
+      if (candidate.delta > 0) {
+        deltaVal.classList.add("up");
+        deltaVal.textContent = `+${formatMoneyFromVotes(candidate.delta)}`;
+      } else {
+        deltaVal.classList.add("flat");
+        deltaVal.textContent = "0đ";
+      }
+    } else {
+      deltaVal.classList.add("flat");
+      deltaVal.textContent = "--";
+    }
+    deltaBox.appendChild(deltaLbl);
+    deltaBox.appendChild(deltaVal);
+    col.appendChild(deltaBox);
+
+    return col;
   }
 
   function buildWindowsGrid(candidate, specs, className) {
@@ -599,15 +689,23 @@
       }
 
       box.appendChild(val);
+
+      if (wd && wd.ready && typeof wd.delta === "number" && wd.delta > 0) {
+        const sub = document.createElement("span");
+        sub.className = "win-sub mono";
+        sub.textContent = formatCompactMoney(wd.delta);
+        box.appendChild(sub);
+      }
+
       winCol.appendChild(box);
     });
 
     return winCol;
   }
 
-  function renderHourlyView() {
-    els.hourlyListContainer.replaceChildren();
-    els.hourlySpanTag.textContent = state.historySpanSec > 0
+  function renderMinutesView() {
+    els.minutesListContainer.replaceChildren();
+    els.minutesSpanTag.textContent = state.historySpanSec > 0
       ? `Lịch sử: ${formatDuration(state.historySpanSec)}`
       : "Mới bắt đầu";
 
@@ -618,14 +716,14 @@
       }))
     );
 
-    const q = state.hourlySearchQuery.trim().toLowerCase();
+    const q = state.minutesSearchQuery.trim().toLowerCase();
     let list = rawCandidates.filter((c) => {
       if (!q) return true;
       return (c.name || "").toLowerCase().includes(q) || (c.id || "").toLowerCase().includes(q);
     });
 
-    if (state.hourlySortBy.startsWith("w_")) {
-      const wKey = state.hourlySortBy.slice(2);
+    if (state.minutesSortBy.startsWith("w_")) {
+      const wKey = state.minutesSortBy.slice(2);
       list = [...list].sort(
         (a, b) => (getWindowDelta(b, wKey) ?? -Infinity) - (getWindowDelta(a, wKey) ?? -Infinity)
       );
@@ -635,7 +733,7 @@
       const empty = document.createElement("div");
       empty.className = "empty-card";
       empty.textContent = "Không có dữ liệu phù hợp.";
-      els.hourlyListContainer.appendChild(empty);
+      els.minutesListContainer.appendChild(empty);
       return;
     }
 
@@ -662,13 +760,13 @@
       candName.textContent = c.name || "(Chưa có tên)";
       const candSub = document.createElement("div");
       candSub.className = "cand-sub mono";
-      candSub.textContent = `Tổng: ${formatNumber(c.points)} · ID ${c.id}`;
+      candSub.textContent = `Tổng: ${formatNumber(c.points)} (~${formatMoneyFromVotes(c.points)})`;
       nameBlock.appendChild(candName);
       nameBlock.appendChild(candSub);
       idCol.appendChild(nameBlock);
       row.appendChild(idCol);
 
-      row.appendChild(buildWindowsGrid(c, HOUR_WINDOWS, "hourly-windows"));
+      row.appendChild(buildWindowsGrid(c, MINUTE_WINDOWS, "hourly-windows"));
 
       const ptsCol = document.createElement("div");
       ptsCol.className = "points-col";
@@ -682,16 +780,14 @@
       frag.appendChild(row);
     });
 
-    els.hourlyListContainer.appendChild(frag);
+    els.minutesListContainer.appendChild(frag);
   }
 
   function updateSummary(candidatesCount, totalVotes, movingCount) {
     els.statCandidates.textContent = formatNumber(candidatesCount);
     els.statTotalVotes.textContent = formatNumber(totalVotes);
     els.statMoving.textContent = formatNumber(movingCount);
-    els.statHistorySpan.textContent = state.historySpanSec > 0
-      ? formatDuration(state.historySpanSec)
-      : "Mới bắt đầu";
+    els.statTotalMoney.textContent = formatMoneyFromVotes(totalVotes);
   }
 
   // ==================== CHARTS ====================
@@ -1054,23 +1150,23 @@
   function switchView(viewName) {
     state.activeView = viewName;
     const isBoard = viewName === "leaderboard";
-    const isHourly = viewName === "hourly";
+    const isMinutes = viewName === "minutes";
     const isCharts = viewName === "charts";
 
     els.leaderboardView.classList.toggle("hidden", !isBoard);
-    els.hourlyView.classList.toggle("hidden", !isHourly);
+    els.minutesView.classList.toggle("hidden", !isMinutes);
     els.chartsView.classList.toggle("hidden", !isCharts);
 
     els.tabLeaderboardBtn.classList.toggle("active", isBoard);
-    els.tabHourlyBtn.classList.toggle("active", isHourly);
+    els.tabMinutesBtn.classList.toggle("active", isMinutes);
     els.tabChartsBtn.classList.toggle("active", isCharts);
 
     els.tabLeaderboardBtn.setAttribute("aria-selected", String(isBoard));
-    els.tabHourlyBtn.setAttribute("aria-selected", String(isHourly));
+    els.tabMinutesBtn.setAttribute("aria-selected", String(isMinutes));
     els.tabChartsBtn.setAttribute("aria-selected", String(isCharts));
 
-    if (isHourly) {
-      renderHourlyView();
+    if (isMinutes) {
+      renderMinutesView();
     } else if (isCharts) {
       fetchChartHistory();
     }
@@ -1138,8 +1234,8 @@
       updateLiveBadge(Boolean(data.stale));
       renderTabs();
       renderGroups();
-      if (state.activeView === "hourly") {
-        renderHourlyView();
+      if (state.activeView === "minutes") {
+        renderMinutesView();
       } else if (state.activeView === "charts") {
         fetchChartHistory();
       }
@@ -1199,17 +1295,17 @@
   });
 
   els.tabLeaderboardBtn.addEventListener("click", () => switchView("leaderboard"));
-  els.tabHourlyBtn.addEventListener("click", () => switchView("hourly"));
+  els.tabMinutesBtn.addEventListener("click", () => switchView("minutes"));
   els.tabChartsBtn.addEventListener("click", () => switchView("charts"));
 
-  els.hourlySearchInput.addEventListener("input", (e) => {
-    state.hourlySearchQuery = e.target.value;
-    renderHourlyView();
+  els.minutesSearchInput.addEventListener("input", (e) => {
+    state.minutesSearchQuery = e.target.value;
+    renderMinutesView();
   });
 
-  els.hourlySortSelect.addEventListener("change", (e) => {
-    state.hourlySortBy = e.target.value;
-    renderHourlyView();
+  els.minutesSortSelect.addEventListener("change", (e) => {
+    state.minutesSortBy = e.target.value;
+    renderMinutesView();
   });
 
   els.chartRangeGroup.addEventListener("click", (e) => {

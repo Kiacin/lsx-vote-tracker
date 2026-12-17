@@ -292,12 +292,16 @@ html, body {
 }
 
 .stat-value {
-  font-size: 1.35rem;
+  font-size: clamp(1.02rem, 2.1vw, 1.32rem);
   font-weight: 700;
 }
 
 .accent-text {
   color: var(--accent-bright);
+}
+
+.gold-text {
+  color: var(--gold);
 }
 
 /* Toolbar */
@@ -557,6 +561,13 @@ html, body {
   margin-top: 2px;
 }
 
+.podium-money {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--gold);
+  margin-top: 2px;
+}
+
 .podium-gap {
   font-size: 0.74rem;
   color: var(--text-muted);
@@ -580,6 +591,49 @@ html, body {
   background: var(--bg-row);
   border: 1px solid rgba(148, 163, 184, 0.08);
   transition: background-color 0.15s ease, border-color 0.2s ease;
+}
+
+.money-col {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.money-box {
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+}
+
+.money-box.total {
+  border-color: rgba(251, 191, 36, 0.28);
+  background: rgba(251, 191, 36, 0.06);
+}
+
+.money-val {
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.money-val.gold { color: var(--gold); }
+.money-val.up { color: var(--accent-bright); }
+.money-val.gap { color: #fca5a5; }
+.money-val.flat { color: var(--text-muted); }
+
+.win-sub {
+  font-size: 0.64rem;
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .windows-col {
@@ -1187,7 +1241,8 @@ html, body {
     order: 4;
   }
 
-  .windows-col {
+  .windows-col,
+  .money-col {
     grid-column: 2 / -1;
     order: 5;
   }

@@ -63,9 +63,9 @@
         <span class="stat-label">Đang tăng (gần nhất)</span>
         <strong class="stat-value mono accent-text" id="statMoving">--</strong>
       </article>
-      <article class="stat-card" title="Độ dài lịch sử đã lưu để tính mốc 1h / 3h / 12h / 24h">
-        <span class="stat-label">Lịch sử đã ghi</span>
-        <strong class="stat-value mono" id="statHistorySpan">--</strong>
+      <article class="stat-card" title="Quy đổi toàn bảng theo mức 3.000đ / 10 vote (300đ / vote)">
+        <span class="stat-label">Tổng tiền (3k/10 vote)</span>
+        <strong class="stat-value mono gold-text" id="statTotalMoney">--</strong>
       </article>
     </section>
 
@@ -73,8 +73,8 @@
       <button type="button" class="view-tab active" id="tabLeaderboardBtn" role="tab" aria-selected="true">
         Bảng xếp hạng
       </button>
-      <button type="button" class="view-tab" id="tabHourlyBtn" role="tab" aria-selected="false">
-        Theo giờ (1h–24h)
+      <button type="button" class="view-tab" id="tabMinutesBtn" role="tab" aria-selected="false">
+        Theo phút (1p–30p)
       </button>
       <button type="button" class="view-tab" id="tabChartsBtn" role="tab" aria-selected="false">
         Biểu đồ tăng trưởng
@@ -100,13 +100,9 @@
             <label class="select-wrap">
               <span>Sắp xếp</span>
               <select id="sortSelect">
-                <option value="points">Điểm cao nhất</option>
+                <option value="points">Điểm / Tiền cao nhất</option>
                 <option value="delta">Tăng gần nhất (delta)</option>
                 <option value="rate">Tốc độ vote/phút</option>
-                <option value="w_1m">Tăng mạnh 1p</option>
-                <option value="w_5m">Tăng mạnh 5p</option>
-                <option value="w_10m">Tăng mạnh 10p</option>
-                <option value="w_30m">Tăng mạnh 30p</option>
               </select>
             </label>
             <label class="checkbox-pill">
@@ -125,13 +121,13 @@
       </section>
     </section>
 
-    <section id="hourlyView" class="view-panel hidden" aria-label="Thống kê theo giờ">
+    <section id="minutesView" class="view-panel hidden" aria-label="Thống kê theo phút">
       <div class="filter-row">
         <label class="search-box">
-          <span class="sr-only">Tìm ứng viên trong bảng giờ</span>
+          <span class="sr-only">Tìm ứng viên trong bảng phút</span>
           <input
             type="search"
-            id="hourlySearchInput"
+            id="minutesSearchInput"
             placeholder="Tìm ứng viên theo tên hoặc ID..."
             autocomplete="off"
           >
@@ -140,11 +136,11 @@
         <div class="sort-controls">
           <label class="select-wrap">
             <span>Sắp xếp</span>
-            <select id="hourlySortSelect">
-              <option value="w_1h">Tăng mạnh 1h</option>
-              <option value="w_3h">Tăng mạnh 3h</option>
-              <option value="w_12h">Tăng mạnh 12h</option>
-              <option value="w_24h">Tăng mạnh 24h</option>
+            <select id="minutesSortSelect">
+              <option value="w_1m">Tăng mạnh 1p</option>
+              <option value="w_5m">Tăng mạnh 5p</option>
+              <option value="w_10m">Tăng mạnh 10p</option>
+              <option value="w_30m">Tăng mạnh 30p</option>
               <option value="points">Điểm hiện tại</option>
             </select>
           </label>
@@ -154,14 +150,14 @@
       <article class="group-card">
         <div class="group-header">
           <div class="group-title-wrap">
-            <h2 class="group-title">Tăng trưởng theo giờ (1h · 3h · 12h · 24h)</h2>
-            <span class="group-id-tag mono" id="hourlySpanTag">--</span>
+            <h2 class="group-title">Tăng trưởng theo phút (1p · 5p · 10p · 30p)</h2>
+            <span class="group-id-tag mono" id="minutesSpanTag">--</span>
           </div>
           <div class="group-meta">
-            <span>Cộng dồn từ mốc sớm nhất cho tới khi đủ từng khung giờ</span>
+            <span>Quy đổi thêm tiền bơm theo mức 3.000đ / 10 vote</span>
           </div>
         </div>
-        <div id="hourlyListContainer" class="candidate-list"></div>
+        <div id="minutesListContainer" class="candidate-list"></div>
       </article>
     </section>
 
