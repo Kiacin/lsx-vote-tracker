@@ -226,10 +226,15 @@ class HistoryStore:
                     deltas[label] = {"ready": False, "delta": None, "ref_age_sec": None}
                     continue
 
-                earliest_ts = series[0][0]
-                # Cần có dữ liệu kéo dài tối thiểu (window_sec - tolerance)
+                earliest_ts, earliest_pts = series[0]
+                # Nếu chưa đủ độ dài cửa sổ (window_sec - tolerance), dùng mốc sớm nhất làm gốc cộng dồn
                 if earliest_ts > target_ts + tolerance:
-                    deltas[label] = {"ready": False, "delta": None, "ref_age_sec": None}
+                    deltas[label] = {
+                        "ready": True,
+                        "partial": True,
+                        "delta": int(cur_pts) - int(earliest_pts),
+                        "ref_age_sec": max(1, now_int - earliest_ts),
+                    }
                     continue
 
                 # Chọn snapshot gần target_ts nhất (ưu tiên <= target_ts nếu bằng khoảng cách)
@@ -238,11 +243,17 @@ class HistoryStore:
                     key=lambda item: (abs(item[0] - target_ts), 0 if item[0] <= target_ts else 1),
                 )
                 if abs(best_ts - target_ts) > tolerance and best_ts > target_ts:
-                    deltas[label] = {"ready": False, "delta": None, "ref_age_sec": None}
+                    deltas[label] = {
+                        "ready": True,
+                        "partial": True,
+                        "delta": int(cur_pts) - int(earliest_pts),
+                        "ref_age_sec": max(1, now_int - earliest_ts),
+                    }
                     continue
 
                 deltas[label] = {
                     "ready": True,
+                    "partial": False,
                     "delta": int(cur_pts) - int(best_pts),
                     "ref_age_sec": max(1, now_int - best_ts),
                 }
@@ -250,3 +261,85 @@ class HistoryStore:
             window_results[cid] = deltas
 
         return history_span_sec, window_results
+
+    def get_history_series(self, event_id, candidates, now_ts, range_sec=None, max_points=120):
+        """Trả về chuỗi thời gian điểm cho biểu đồ, tự nội suy các mốc thiếu và giảm mẫu hợp lý."""
+        now_int = int(now_ts)
+        min_query_ts = (now_int - int(range_sec) - 300) if range_sec else 0
+
+        with self._lock, self._connect() as conn:
+            bounds = conn.execute(
+                "SELECT MIN(ts) FROM snapshots WHERE event_id = ?",
+                (event_id,),
+            ).fetchone()
+            global_min_ts = bounds[0] if bounds and bounds[0] is not None else None
+            history_span_sec = max(0, now_int - global_min_ts) if global_min_ts is not None else 0
+
+            raw_rows = conn.execute(
+                """
+                SELECT cid, ts, points
+                FROM snapshots
+                WHERE event_id = ? AND ts >= ?
+                ORDER BY ts ASC
+                """,
+                (event_id, min_query_ts),
+            ).fetchall()
+
+        all_ts_set = set()
+        per_cid = {}
+        for cid, ts, pts in raw_rows:
+            all_ts_set.add(ts)
+            per_cid.setdefault(cid, {})[ts] = pts
+
+        # Đảm bảo luôn có điểm hiện tại ở cạnh phải biểu đồ
+        live_map = {}
+        for cand in candidates:
+            cid = str(cand.get("id") or "")
+            pts = cand.get("points")
+            if cid and pts is not None and not isinstance(pts, bool):
+                live_map[cid] = int(pts)
+        if live_map:
+            latest_db_ts = max(all_ts_set) if all_ts_set else 0
+            if now_int > latest_db_ts:
+                all_ts_set.add(now_int)
+                for cid, pts in live_map.items():
+                    per_cid.setdefault(cid, {})[now_int] = pts
+
+        sorted_ts = sorted(all_ts_set)
+        if range_sec and sorted_ts:
+            cutoff_ts = now_int - int(range_sec)
+            in_range = [t for t in sorted_ts if t >= cutoff_ts]
+            # Giữ thêm 1 điểm ngay trước cutoff để biểu đồ bắt đầu mượt ở đầu khung
+            before = [t for t in sorted_ts if t < cutoff_ts]
+            if before:
+                sorted_ts = [before[-1]] + in_range
+            else:
+                sorted_ts = in_range
+
+        # Giảm mật độ nếu quá nhiều điểm nhưng luôn giữ điểm đầu và điểm cuối
+        if len(sorted_ts) > max_points:
+            step = (len(sorted_ts) - 1) / (max_points - 1)
+            indices = sorted({0, len(sorted_ts) - 1} | {round(i * step) for i in range(max_points)})
+            sorted_ts = [sorted_ts[i] for i in indices]
+
+        series_out = {}
+        for cand in candidates:
+            cid = str(cand.get("id") or "")
+            cid_map = per_cid.get(cid, {})
+            values = []
+            last_known = None
+            for t in sorted_ts:
+                if t in cid_map:
+                    last_known = cid_map[t]
+                values.append(last_known)
+            # Backfill đầu chuỗi nếu ứng viên xuất hiện muộn hơn mốc đầu tiên chút ít
+            first_valid = next((v for v in values if v is not None), None)
+            if first_valid is not None:
+                for idx, val in enumerate(values):
+                    if val is None:
+                        values[idx] = first_valid
+                    else:
+                        break
+            series_out[cid] = values
+
+        return history_span_sec, sorted_ts, series_out

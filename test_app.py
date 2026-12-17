@@ -40,6 +40,8 @@ class VoteTrackerTests(unittest.TestCase):
         html = res.get_data(as_text=True)
         self.assertIn("Làn Sóng Xanh", html)
         self.assertIn("statHistorySpan", html)
+        self.assertIn("voteLineCanvas", html)
+        self.assertNotIn("pollProgressBar", html)
         self.assertIn("/static/styles.css", html)
         self.assertIn("/static/app.js", html)
 
@@ -182,7 +184,7 @@ class VoteTrackerTests(unittest.TestCase):
         self.assertTrue(u1["24h"]["ready"])
         self.assertEqual(u1["24h"]["delta"], 1100)
 
-    def test_history_store_marks_unready_windows_when_short_history(self):
+    def test_history_store_uses_earliest_partial_baseline_when_short_history(self):
         store = vote_app.history_store
         now = 2_000_000_000
         store.record_groups(
@@ -195,8 +197,46 @@ class VoteTrackerTests(unittest.TestCase):
             now,
         )
         self.assertEqual(span_sec, 1800)
-        self.assertFalse(stats["u1"]["1h"]["ready"])
-        self.assertFalse(stats["u1"]["24h"]["ready"])
+        self.assertTrue(stats["u1"]["1h"]["ready"])
+        self.assertTrue(stats["u1"]["1h"]["partial"])
+        self.assertEqual(stats["u1"]["1h"]["delta"], 50)
+        self.assertEqual(stats["u1"]["1h"]["ref_age_sec"], 1800)
+        self.assertTrue(stats["u1"]["24h"]["partial"])
+        self.assertEqual(stats["u1"]["24h"]["delta"], 50)
+
+    @patch("app.requests.get")
+    def test_api_history_endpoint_returns_chart_series(self, mock_get):
+        now = int(vote_app.time.time())
+        vote_app.history_store.import_json_history({
+            "events": {
+                "EVENT_jufqd": [
+                    {"ts": now - 600, "p": {"u1": 1000, "u2": 800}},
+                    {"ts": now - 300, "p": {"u1": 1050, "u2": 860}},
+                ]
+            }
+        })
+        mock_res = Mock()
+        mock_res.raise_for_status.return_value = None
+        mock_res.json.return_value = {
+            "data": [
+                {
+                    "eventId": "EVENT_jufqd",
+                    "candidates": [
+                        {"id": "u1", "name": "LYHAN", "points": 1100},
+                        {"id": "u2", "name": "Phương Mỹ Chi", "points": 900},
+                    ],
+                }
+            ]
+        }
+        mock_get.return_value = mock_res
+
+        res = self.client.get("/api/history?range=all")
+        self.assertEqual(res.status_code, 200)
+        body = res.get_json()
+        self.assertEqual(body["eventId"], "EVENT_jufqd")
+        self.assertGreaterEqual(len(body["timestamps"]), 2)
+        self.assertEqual(len(body["candidates"]), 2)
+        self.assertEqual(body["candidates"][0]["gain"], 100)
 
     @patch("collect_snapshot.requests.get")
     def test_collect_snapshot_writes_compact_json(self, mock_get):

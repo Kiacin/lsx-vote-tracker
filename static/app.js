@@ -1,10 +1,23 @@
 (() => {
   const DEFAULT_POLL_MS = 5000;
+  const CHART_COLORS = [
+    "#34d399",
+    "#38bdf8",
+    "#fbbf24",
+    "#f472b6",
+    "#a78bfa",
+    "#fb923c",
+    "#2dd4bf",
+    "#f87171",
+    "#60a5fa",
+    "#c084fc",
+  ];
 
   const state = {
     groups: [],
     historySpanSec: 0,
     selectedEventId: "all",
+    activeView: "leaderboard", // 'leaderboard' | 'charts'
     searchQuery: "",
     sortBy: "points",
     onlyMoving: false,
@@ -12,11 +25,17 @@
     pollIntervalMs: DEFAULT_POLL_MS,
     nextFetchAt: Date.now() + DEFAULT_POLL_MS,
     isFetching: false,
-    previousPoints: new Map(), // `${eventId}:${id}` -> number
-    previousRanks: new Map(),  // `${eventId}:${id}` -> rank (1-based)
-    flashKeys: new Set(),      // keys that increased on latest poll
-    rankShifts: new Map(),     // key -> diff (positive = moved up)
+    previousPoints: new Map(),
+    previousRanks: new Map(),
+    flashKeys: new Set(),
+    rankShifts: new Map(),
     lastStaleError: "",
+    // Chart state
+    chartRange: "all",
+    chartMode: "gain", // 'gain' | 'total'
+    chartData: null,
+    selectedChartIds: null, // Set of cids; null = auto Top 5
+    hoverIndex: null,
   };
 
   const els = {
@@ -24,7 +43,6 @@
     liveBadgeText: document.getElementById("liveBadgeText"),
     updatedAt: document.getElementById("updatedAt"),
     countdownText: document.getElementById("countdownText"),
-    pollProgressBar: document.getElementById("pollProgressBar"),
     toggleAutoBtn: document.getElementById("toggleAutoBtn"),
     refreshNowBtn: document.getElementById("refreshNowBtn"),
     staleBanner: document.getElementById("staleBanner"),
@@ -33,11 +51,23 @@
     statTotalVotes: document.getElementById("statTotalVotes"),
     statMoving: document.getElementById("statMoving"),
     statHistorySpan: document.getElementById("statHistorySpan"),
+    tabLeaderboardBtn: document.getElementById("tabLeaderboardBtn"),
+    tabChartsBtn: document.getElementById("tabChartsBtn"),
+    leaderboardView: document.getElementById("leaderboardView"),
+    chartsView: document.getElementById("chartsView"),
     categoryTabs: document.getElementById("categoryTabs"),
     searchInput: document.getElementById("searchInput"),
     sortSelect: document.getElementById("sortSelect"),
     onlyMovingCheck: document.getElementById("onlyMovingCheck"),
     groupsContainer: document.getElementById("groupsContainer"),
+    chartSubtitle: document.getElementById("chartSubtitle"),
+    chartRangeGroup: document.getElementById("chartRangeGroup"),
+    chartModeGroup: document.getElementById("chartModeGroup"),
+    chartArtistChips: document.getElementById("chartArtistChips"),
+    voteLineCanvas: document.getElementById("voteLineCanvas"),
+    chartTooltip: document.getElementById("chartTooltip"),
+    gainBarsContainer: document.getElementById("gainBarsContainer"),
+    raceSubtitle: document.getElementById("raceSubtitle"),
   };
 
   const numberFmt = new Intl.NumberFormat("vi-VN");
@@ -59,6 +89,20 @@
     const hrs = Math.floor(sec / 3600);
     const mins = Math.floor((sec % 3600) / 60);
     return mins ? `${hrs}h ${mins}m` : `${hrs}h`;
+  }
+
+  function formatShortDuration(sec) {
+    if (typeof sec !== "number" || sec <= 0) return "";
+    if (sec < 60) return `${sec}s`;
+    if (sec < 3600) return `${Math.floor(sec / 60)}m`;
+    return `${Math.floor(sec / 3600)}h`;
+  }
+
+  function formatClock(unixSec) {
+    const d = new Date(unixSec * 1000);
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    return `${hh}:${mm}`;
   }
 
   function getWindowDelta(candidate, label) {
@@ -263,7 +307,7 @@
         ? "Chưa lấy được dữ liệu hạng mục từ API nguồn. Kiểm tra cảnh báo phía trên hoặc kiểm tra lại tenant/API_URL."
         : "Chưa có dữ liệu hạng mục nào.";
       els.groupsContainer.appendChild(empty);
-      updateSummary(0, 0, 0, 0);
+      updateSummary(0, 0, 0);
       return;
     }
 
@@ -280,7 +324,6 @@
         ? rawCandidates[0].points
         : 0;
 
-      // Gán thứ hạng gốc theo điểm số trước khi lọc/sắp xếp
       const rankedCandidates = rawCandidates.map((c, rIdx) => ({
         ...c,
         baseRank: rIdx + 1,
@@ -323,7 +366,6 @@
       const card = document.createElement("article");
       card.className = "group-card";
 
-      // Header
       const header = document.createElement("div");
       header.className = "group-header";
 
@@ -359,13 +401,11 @@
       header.appendChild(meta);
       card.appendChild(header);
 
-      // Podium chỉ hiện khi xem mặc định theo điểm và không lọc tìm kiếm
       if (!query && !state.onlyMoving && state.sortBy === "points") {
         const podium = renderPodium(rawCandidates);
         if (podium) card.appendChild(podium);
       }
 
-      // Danh sách đầy đủ
       const list = document.createElement("div");
       list.className = "candidate-list";
 
@@ -377,7 +417,6 @@
         const row = document.createElement("div");
         row.className = `candidate-row${ptsChangedUp ? " flash-up" : ""}`;
 
-        // Rank column
         const rankCol = document.createElement("div");
         rankCol.className = "rank-col";
 
@@ -394,7 +433,6 @@
         }
         row.appendChild(rankCol);
 
-        // Identity column
         const idCol = document.createElement("div");
         idCol.className = "identity-col";
         idCol.appendChild(createAvatarElement(c));
@@ -422,7 +460,6 @@
         idCol.appendChild(nameBlock);
         row.appendChild(idCol);
 
-        // Progress column
         const progCol = document.createElement("div");
         progCol.className = "progress-col";
 
@@ -453,7 +490,7 @@
         progCol.appendChild(barMeta);
         row.appendChild(progCol);
 
-        // 1h / 3h / 12h / 24h windows column
+        // 1h / 3h / 12h / 24h windows column (cộng dồn từ mốc sớm nhất khi chưa đủ giờ)
         const winCol = document.createElement("div");
         winCol.className = "windows-col";
         ["1h", "3h", "12h", "24h"].forEach((wLabel) => {
@@ -462,12 +499,18 @@
 
           const lbl = document.createElement("span");
           lbl.className = "win-label mono";
-          lbl.textContent = wLabel;
+          const wd = c.window_deltas && c.window_deltas[wLabel];
+
+          if (wd && wd.ready && wd.partial && typeof wd.ref_age_sec === "number") {
+            lbl.classList.add("partial");
+            lbl.textContent = `${wLabel.toUpperCase()}·${formatShortDuration(wd.ref_age_sec)}`;
+          } else {
+            lbl.textContent = wLabel.toUpperCase();
+          }
           box.appendChild(lbl);
 
           const val = document.createElement("span");
           val.className = "win-val mono";
-          const wd = c.window_deltas && c.window_deltas[wLabel];
 
           if (wd && wd.ready && typeof wd.delta === "number") {
             if (wd.delta > 0) {
@@ -481,12 +524,14 @@
               val.textContent = "0";
             }
             if (typeof wd.ref_age_sec === "number") {
-              box.title = `So với ${formatDuration(wd.ref_age_sec)} trước`;
+              box.title = wd.partial
+                ? `Chưa đủ ${wLabel} — đang tính từ mốc sớm nhất (${formatDuration(wd.ref_age_sec)} trước)`
+                : `So với ${formatDuration(wd.ref_age_sec)} trước`;
             }
           } else {
             val.classList.add("pending");
-            val.textContent = "Chờ";
-            box.title = `Chưa đủ lịch sử ${wLabel} (đã ghi ${formatDuration(state.historySpanSec)})`;
+            val.textContent = "--";
+            box.title = "Đang thu thập mốc đầu tiên";
           }
 
           box.appendChild(val);
@@ -494,7 +539,6 @@
         });
         row.appendChild(winCol);
 
-        // Points & delta column
         const ptsCol = document.createElement("div");
         ptsCol.className = "points-col";
 
@@ -530,10 +574,10 @@
       els.groupsContainer.appendChild(fragment);
     }
 
-    updateSummary(visibleGroups.length, visibleCandidateCount, visibleVotesSum, visibleMovingCount);
+    updateSummary(visibleCandidateCount, visibleVotesSum, visibleMovingCount);
   }
 
-  function updateSummary(groupsCount, candidatesCount, totalVotes, movingCount) {
+  function updateSummary(candidatesCount, totalVotes, movingCount) {
     els.statCandidates.textContent = formatNumber(candidatesCount);
     els.statTotalVotes.textContent = formatNumber(totalVotes);
     els.statMoving.textContent = formatNumber(movingCount);
@@ -541,6 +585,379 @@
       ? formatDuration(state.historySpanSec)
       : "Mới bắt đầu";
   }
+
+  // ==================== CHARTS ====================
+
+  function getSelectedChartCandidates() {
+    if (!state.chartData || !Array.isArray(state.chartData.candidates)) return [];
+    const cands = state.chartData.candidates;
+    if (state.selectedChartIds === null) {
+      state.selectedChartIds = new Set(cands.slice(0, 5).map((c) => c.id));
+    }
+    return cands.filter((c) => state.selectedChartIds.has(c.id));
+  }
+
+  function getArtistColor(indexInFullList) {
+    return CHART_COLORS[indexInFullList % CHART_COLORS.length];
+  }
+
+  function renderArtistChips() {
+    els.chartArtistChips.replaceChildren();
+    if (!state.chartData || !Array.isArray(state.chartData.candidates)) return;
+
+    const cands = state.chartData.candidates;
+    if (state.selectedChartIds === null) {
+      state.selectedChartIds = new Set(cands.slice(0, 5).map((c) => c.id));
+    }
+
+    cands.forEach((cand, idx) => {
+      const active = state.selectedChartIds.has(cand.id);
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = `artist-chip${active ? " active" : ""}`;
+
+      const dot = document.createElement("span");
+      dot.className = "chip-dot";
+      dot.style.backgroundColor = getArtistColor(idx);
+      chip.appendChild(dot);
+
+      const label = document.createElement("span");
+      label.textContent = `#${cand.rank} ${cand.name}`;
+      chip.appendChild(label);
+
+      chip.addEventListener("click", () => {
+        if (state.selectedChartIds.has(cand.id)) {
+          state.selectedChartIds.delete(cand.id);
+        } else {
+          state.selectedChartIds.add(cand.id);
+        }
+        renderArtistChips();
+        drawLineChart();
+      });
+
+      els.chartArtistChips.appendChild(chip);
+    });
+  }
+
+  function getDisplayValuesForCandidate(cand) {
+    const raw = Array.isArray(cand.series) ? cand.series : [];
+    if (state.chartMode === "total") return raw;
+    const base = raw.find((v) => typeof v === "number");
+    if (typeof base !== "number") return raw;
+    return raw.map((v) => (typeof v === "number" ? v - base : null));
+  }
+
+  function drawLineChart() {
+    const canvas = els.voteLineCanvas;
+    if (!canvas || !state.chartData) return;
+
+    const wrap = canvas.parentElement;
+    const width = wrap.clientWidth;
+    const height = wrap.clientHeight;
+    if (!width || !height) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.floor(width * dpr);
+    canvas.height = Math.floor(height * dpr);
+
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+
+    const timestamps = state.chartData.timestamps || [];
+    const allCands = state.chartData.candidates || [];
+    const activeCands = getSelectedChartCandidates();
+
+    if (timestamps.length < 2 || !activeCands.length) {
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "500 13px 'Be Vietnam Pro', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(
+        !activeCands.length
+          ? "Chọn ít nhất 1 nghệ sĩ phía trên để vẽ biểu đồ."
+          : "Đang chờ thêm mốc dữ liệu để vẽ đường biểu đồ...",
+        width / 2,
+        height / 2
+      );
+      return;
+    }
+
+    const pad = { top: 20, right: 20, bottom: 34, left: 68 };
+    const plotW = Math.max(40, width - pad.left - pad.right);
+    const plotH = Math.max(40, height - pad.top - pad.bottom);
+
+    let minY = Infinity;
+    let maxY = -Infinity;
+    const seriesList = activeCands.map((cand) => {
+      const fullIdx = allCands.findIndex((x) => x.id === cand.id);
+      const vals = getDisplayValuesForCandidate(cand);
+      vals.forEach((v) => {
+        if (typeof v === "number") {
+          minY = Math.min(minY, v);
+          maxY = Math.max(maxY, v);
+        }
+      });
+      return { cand, color: getArtistColor(fullIdx), vals };
+    });
+
+    if (!Number.isFinite(minY) || !Number.isFinite(maxY)) return;
+    if (minY === maxY) {
+      minY = Math.max(0, minY - 10);
+      maxY = maxY + 10;
+    } else {
+      const span = maxY - minY;
+      minY = state.chartMode === "gain" ? Math.min(0, minY) : Math.max(0, minY - span * 0.08);
+      maxY = maxY + span * 0.08;
+    }
+
+    const xFor = (i) => pad.left + (i / (timestamps.length - 1)) * plotW;
+    const yFor = (val) => pad.top + plotH - ((val - minY) / (maxY - minY)) * plotH;
+
+    // Horizontal grid & Y labels
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.12)";
+    ctx.lineWidth = 1;
+    ctx.font = "500 11px 'JetBrains Mono', monospace";
+    ctx.fillStyle = "#94a3b8";
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+
+    const yTicks = 5;
+    for (let t = 0; t <= yTicks; t += 1) {
+      const val = minY + ((maxY - minY) * t) / yTicks;
+      const y = yFor(val);
+      ctx.beginPath();
+      ctx.moveTo(pad.left, y);
+      ctx.lineTo(pad.left + plotW, y);
+      ctx.stroke();
+
+      const labelText = state.chartMode === "gain" && val > 0
+        ? `+${formatNumber(Math.round(val))}`
+        : formatNumber(Math.round(val));
+      ctx.fillText(labelText, pad.left - 8, y);
+    }
+
+    // X time ticks
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    const xTickCount = Math.min(6, timestamps.length);
+    for (let k = 0; k < xTickCount; k += 1) {
+      const idx = xTickCount === 1 ? 0 : Math.round((k / (xTickCount - 1)) * (timestamps.length - 1));
+      const x = xFor(idx);
+      ctx.fillText(formatClock(timestamps[idx]), x, pad.top + plotH + 10);
+    }
+
+    // Draw lines
+    seriesList.forEach(({ color, vals }) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.4;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      let started = false;
+      vals.forEach((v, idx) => {
+        if (typeof v !== "number") return;
+        const x = xFor(idx);
+        const y = yFor(v);
+        if (!started) {
+          ctx.moveTo(x, y);
+          started = true;
+        } else {
+          ctx.lineTo(x, y);
+        }
+      });
+      ctx.stroke();
+
+      // End dot
+      const lastIdx = vals.length - 1;
+      if (lastIdx >= 0 && typeof vals[lastIdx] === "number") {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(xFor(lastIdx), yFor(vals[lastIdx]), 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+
+    // Hover crosshair
+    if (state.hoverIndex !== null && state.hoverIndex >= 0 && state.hoverIndex < timestamps.length) {
+      const hx = xFor(state.hoverIndex);
+      ctx.strokeStyle = "rgba(241, 245, 249, 0.35)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(hx, pad.top);
+      ctx.lineTo(hx, pad.top + plotH);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      seriesList.forEach(({ color, vals }) => {
+        const v = vals[state.hoverIndex];
+        if (typeof v === "number") {
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.arc(hx, yFor(v), 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      });
+    }
+  }
+
+  function renderGainBars() {
+    els.gainBarsContainer.replaceChildren();
+    if (!state.chartData || !Array.isArray(state.chartData.candidates)) return;
+
+    const sorted = [...state.chartData.candidates]
+      .sort((a, b) => (b.gain ?? 0) - (a.gain ?? 0))
+      .slice(0, 10);
+
+    const maxGain = sorted.length ? Math.max(1, sorted[0].gain || 0) : 1;
+
+    sorted.forEach((cand, idx) => {
+      const row = document.createElement("div");
+      row.className = "gain-bar-row";
+
+      const rk = document.createElement("span");
+      rk.className = "gain-rank mono";
+      rk.textContent = `#${idx + 1}`;
+      row.appendChild(rk);
+
+      const nm = document.createElement("span");
+      nm.className = "gain-name";
+      nm.textContent = cand.name;
+      nm.title = `${cand.name} (Tổng: ${formatNumber(cand.points)})`;
+      row.appendChild(nm);
+
+      const track = document.createElement("div");
+      track.className = "gain-track";
+      const fill = document.createElement("div");
+      fill.className = "gain-fill";
+      const pct = cand.gain > 0 ? Math.max(3, (cand.gain / maxGain) * 100) : 0;
+      fill.style.width = `${pct.toFixed(1)}%`;
+      track.appendChild(fill);
+      row.appendChild(track);
+
+      const val = document.createElement("span");
+      val.className = "gain-val mono";
+      val.textContent = cand.gain > 0 ? `+${formatNumber(cand.gain)}` : formatNumber(cand.gain || 0);
+      row.appendChild(val);
+
+      els.gainBarsContainer.appendChild(row);
+    });
+  }
+
+  function updateChartTooltip(clientX, clientY) {
+    if (!state.chartData || !state.chartData.timestamps || !state.chartData.timestamps.length) {
+      els.chartTooltip.classList.add("hidden");
+      return;
+    }
+
+    const canvas = els.voteLineCanvas;
+    const rect = canvas.getBoundingClientRect();
+    const padLeft = 68;
+    const padRight = 20;
+    const plotW = Math.max(40, rect.width - padLeft - padRight);
+    const relX = clientX - rect.left - padLeft;
+
+    if (relX < -10 || relX > plotW + 10) {
+      state.hoverIndex = null;
+      els.chartTooltip.classList.add("hidden");
+      drawLineChart();
+      return;
+    }
+
+    const timestamps = state.chartData.timestamps;
+    const ratio = Math.max(0, Math.min(1, relX / plotW));
+    const idx = Math.round(ratio * (timestamps.length - 1));
+    state.hoverIndex = idx;
+    drawLineChart();
+
+    const allCands = state.chartData.candidates || [];
+    const activeCands = getSelectedChartCandidates();
+    if (!activeCands.length) {
+      els.chartTooltip.classList.add("hidden");
+      return;
+    }
+
+    els.chartTooltip.replaceChildren();
+    const timeHeader = document.createElement("div");
+    timeHeader.className = "tt-time mono";
+    timeHeader.textContent = `Lúc ${formatClock(timestamps[idx])}`;
+    els.chartTooltip.appendChild(timeHeader);
+
+    activeCands.forEach((cand) => {
+      const fullIdx = allCands.findIndex((x) => x.id === cand.id);
+      const vals = getDisplayValuesForCandidate(cand);
+      const val = vals[idx];
+
+      const row = document.createElement("div");
+      row.className = "tt-row";
+
+      const nameWrap = document.createElement("span");
+      nameWrap.className = "tt-name";
+      const dot = document.createElement("span");
+      dot.className = "chip-dot";
+      dot.style.backgroundColor = getArtistColor(fullIdx);
+      nameWrap.appendChild(dot);
+      nameWrap.appendChild(document.createTextNode(cand.name));
+      row.appendChild(nameWrap);
+
+      const num = document.createElement("strong");
+      num.className = "mono";
+      if (typeof val === "number") {
+        num.textContent = state.chartMode === "gain" && val > 0
+          ? `+${formatNumber(val)}`
+          : formatNumber(val);
+      } else {
+        num.textContent = "--";
+      }
+      row.appendChild(num);
+
+      els.chartTooltip.appendChild(row);
+    });
+
+    els.chartTooltip.classList.remove("hidden");
+    const tipW = els.chartTooltip.offsetWidth || 190;
+    const leftPos = clientX - rect.left + 14 + tipW > rect.width
+      ? Math.max(8, clientX - rect.left - tipW - 14)
+      : clientX - rect.left + 14;
+    const topPos = Math.max(8, Math.min(rect.height - 120, clientY - rect.top - 20));
+    els.chartTooltip.style.left = `${leftPos}px`;
+    els.chartTooltip.style.top = `${topPos}px`;
+  }
+
+  async function fetchChartHistory() {
+    try {
+      const res = await fetch(`/api/history?range=${encodeURIComponent(state.chartRange)}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      state.chartData = data;
+      const span = typeof data.history_span_sec === "number" ? data.history_span_sec : 0;
+      const ptsCount = Array.isArray(data.timestamps) ? data.timestamps.length : 0;
+      els.chartSubtitle.textContent = `Đã ghi ${formatDuration(span)} · ${ptsCount} mốc thời gian`;
+      renderArtistChips();
+      drawLineChart();
+      renderGainBars();
+    } catch (err) {
+      els.chartSubtitle.textContent = `Không tải được lịch sử (${err.message})`;
+    }
+  }
+
+  function switchView(viewName) {
+    state.activeView = viewName;
+    const isBoard = viewName === "leaderboard";
+    els.leaderboardView.classList.toggle("hidden", !isBoard);
+    els.chartsView.classList.toggle("hidden", isBoard);
+    els.tabLeaderboardBtn.classList.toggle("active", isBoard);
+    els.tabChartsBtn.classList.toggle("active", !isBoard);
+    els.tabLeaderboardBtn.setAttribute("aria-selected", String(isBoard));
+    els.tabChartsBtn.setAttribute("aria-selected", String(!isBoard));
+    if (!isBoard) {
+      fetchChartHistory();
+    }
+  }
+
+  // ==================== POLLING ====================
 
   async function fetchVotes() {
     if (state.isFetching) return;
@@ -602,6 +1019,9 @@
       updateLiveBadge(Boolean(data.stale));
       renderTabs();
       renderGroups();
+      if (state.activeView === "charts") {
+        fetchChartHistory();
+      }
     } catch (err) {
       els.staleBanner.classList.remove("hidden");
       els.staleMessage.textContent = `Không thể gọi /api/votes (${err.message}).`;
@@ -616,18 +1036,11 @@
   function tickCountdown() {
     if (!state.autoRefresh) {
       els.countdownText.textContent = "Tắt";
-      els.pollProgressBar.style.width = "0%";
       return;
     }
     const remainingMs = Math.max(0, state.nextFetchAt - Date.now());
     const remainingSec = Math.ceil(remainingMs / 1000);
     els.countdownText.textContent = `${remainingSec}s`;
-
-    const elapsedPct = Math.min(
-      100,
-      Math.max(0, ((state.pollIntervalMs - remainingMs) / state.pollIntervalMs) * 100)
-    );
-    els.pollProgressBar.style.width = `${elapsedPct}%`;
 
     if (remainingMs <= 0 && !state.isFetching) {
       fetchVotes();
@@ -662,6 +1075,58 @@
   els.onlyMovingCheck.addEventListener("change", (e) => {
     state.onlyMoving = e.target.checked;
     renderGroups();
+  });
+
+  els.tabLeaderboardBtn.addEventListener("click", () => switchView("leaderboard"));
+  els.tabChartsBtn.addEventListener("click", () => switchView("charts"));
+
+  els.chartRangeGroup.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-range]");
+    if (!btn) return;
+    state.chartRange = btn.dataset.range;
+    els.chartRangeGroup.querySelectorAll(".seg-btn").forEach((b) => {
+      b.classList.toggle("active", b === btn);
+    });
+    fetchChartHistory();
+  });
+
+  els.chartModeGroup.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-mode]");
+    if (!btn) return;
+    state.chartMode = btn.dataset.mode;
+    els.chartModeGroup.querySelectorAll(".seg-btn").forEach((b) => {
+      b.classList.toggle("active", b === btn);
+    });
+    drawLineChart();
+  });
+
+  document.querySelector(".chart-presets").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-preset]");
+    if (!btn || !state.chartData || !Array.isArray(state.chartData.candidates)) return;
+    const cands = state.chartData.candidates;
+    const preset = btn.dataset.preset;
+    if (preset === "top3") state.selectedChartIds = new Set(cands.slice(0, 3).map((c) => c.id));
+    else if (preset === "top5") state.selectedChartIds = new Set(cands.slice(0, 5).map((c) => c.id));
+    else if (preset === "top8") state.selectedChartIds = new Set(cands.slice(0, 8).map((c) => c.id));
+    else if (preset === "clear") state.selectedChartIds = new Set();
+    renderArtistChips();
+    drawLineChart();
+  });
+
+  els.voteLineCanvas.addEventListener("mousemove", (e) => {
+    updateChartTooltip(e.clientX, e.clientY);
+  });
+
+  els.voteLineCanvas.addEventListener("mouseleave", () => {
+    state.hoverIndex = null;
+    els.chartTooltip.classList.add("hidden");
+    drawLineChart();
+  });
+
+  window.addEventListener("resize", () => {
+    if (state.activeView === "charts") {
+      drawLineChart();
+    }
   });
 
   fetchVotes();

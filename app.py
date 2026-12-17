@@ -321,6 +321,71 @@ def get_votes():
     return jsonify(payload), 200
 
 
+RANGE_SECONDS = {
+    "1h": 3600,
+    "3h": 3 * 3600,
+    "12h": 12 * 3600,
+    "24h": 24 * 3600,
+    "all": None,
+}
+
+
+@app.route("/api/history")
+def get_history():
+    """Trả về chuỗi lịch sử điểm theo thời gian để vẽ biểu đồ tăng trưởng."""
+    start_background_poller()
+    now_ts = time.time()
+    event_id = request.args.get("eventId")
+    target_event_id = (event_id if event_id is not None else DEFAULT_EVENT_ID) or "EVENT_jufqd"
+    if target_event_id.lower() == "all":
+        target_event_id = DEFAULT_EVENT_ID
+
+    range_key = (request.args.get("range") or "all").lower()
+    range_sec = RANGE_SECONDS.get(range_key, None)
+
+    with lock:
+        if not cached_groups:
+            refresh_from_upstream(now_ts)
+        group = next((g for g in cached_groups if g["eventId"] == target_event_id), None)
+        if group is None and cached_groups:
+            group = cached_groups[0]
+            target_event_id = group["eventId"]
+
+        candidates = group.get("candidates", []) if group else []
+        span_sec, timestamps, series_map = history_store.get_history_series(
+            target_event_id,
+            candidates,
+            now_ts,
+            range_sec=range_sec,
+        )
+
+        chart_candidates = []
+        for idx, cand in enumerate(candidates):
+            cid = str(cand.get("id") or "")
+            vals = series_map.get(cid, [])
+            first_v = next((v for v in vals if v is not None), None)
+            last_v = next((v for v in reversed(vals) if v is not None), None)
+            gain = (last_v - first_v) if (first_v is not None and last_v is not None) else 0
+            chart_candidates.append({
+                "id": cid,
+                "rank": idx + 1,
+                "name": cand.get("name") or "",
+                "avatar": cand.get("avatar") or "",
+                "points": cand.get("points"),
+                "gain": gain,
+                "series": vals,
+            })
+
+    return jsonify({
+        "eventId": target_event_id,
+        "eventName": group.get("eventName", "") if group else "",
+        "range": range_key,
+        "history_span_sec": span_sec,
+        "timestamps": timestamps,
+        "candidates": chart_candidates,
+    }), 200
+
+
 if __name__ == "__main__":
     load_state()
     start_background_poller()

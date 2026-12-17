@@ -39,9 +39,6 @@
         </button>
       </div>
     </div>
-    <div class="poll-progress-track" aria-hidden="true">
-      <div class="poll-progress-bar" id="pollProgressBar"></div>
-    </div>
   </header>
 
   <main class="container main-content">
@@ -72,46 +69,108 @@
       </article>
     </section>
 
-    <section class="toolbar" aria-label="Bộ lọc và tìm kiếm">
-      <div class="category-tabs" id="categoryTabs" role="tablist" aria-label="Chọn hạng mục"></div>
+    <nav class="view-switcher" role="tablist" aria-label="Chế độ xem">
+      <button type="button" class="view-tab active" id="tabLeaderboardBtn" role="tab" aria-selected="true">
+        Bảng xếp hạng
+      </button>
+      <button type="button" class="view-tab" id="tabChartsBtn" role="tab" aria-selected="false">
+        Biểu đồ tăng trưởng
+      </button>
+    </nav>
 
-      <div class="filter-row">
-        <label class="search-box">
-          <span class="sr-only">Tìm ứng viên</span>
-          <input
-            type="search"
-            id="searchInput"
-            placeholder="Tìm theo tên ứng viên hoặc ID..."
-            autocomplete="off"
-          >
-        </label>
+    <section id="leaderboardView" class="view-panel">
+      <section class="toolbar" aria-label="Bộ lọc và tìm kiếm">
+        <div class="category-tabs" id="categoryTabs" role="tablist" aria-label="Chọn hạng mục"></div>
 
-        <div class="sort-controls">
-          <label class="select-wrap">
-            <span>Sắp xếp</span>
-            <select id="sortSelect">
-              <option value="points">Điểm cao nhất</option>
-              <option value="delta">Tăng gần nhất (delta)</option>
-              <option value="rate">Tốc độ vote/phút</option>
-              <option value="w_1h">Tăng mạnh 1h</option>
-              <option value="w_3h">Tăng mạnh 3h</option>
-              <option value="w_12h">Tăng mạnh 12h</option>
-              <option value="w_24h">Tăng mạnh 24h</option>
-            </select>
+        <div class="filter-row">
+          <label class="search-box">
+            <span class="sr-only">Tìm ứng viên</span>
+            <input
+              type="search"
+              id="searchInput"
+              placeholder="Tìm theo tên ứng viên hoặc ID..."
+              autocomplete="off"
+            >
           </label>
-          <label class="checkbox-pill">
-            <input type="checkbox" id="onlyMovingCheck">
-            <span>Chỉ hiện đang tăng</span>
-          </label>
+
+          <div class="sort-controls">
+            <label class="select-wrap">
+              <span>Sắp xếp</span>
+              <select id="sortSelect">
+                <option value="points">Điểm cao nhất</option>
+                <option value="delta">Tăng gần nhất (delta)</option>
+                <option value="rate">Tốc độ vote/phút</option>
+                <option value="w_1h">Tăng mạnh 1h</option>
+                <option value="w_3h">Tăng mạnh 3h</option>
+                <option value="w_12h">Tăng mạnh 12h</option>
+                <option value="w_24h">Tăng mạnh 24h</option>
+              </select>
+            </label>
+            <label class="checkbox-pill">
+              <input type="checkbox" id="onlyMovingCheck">
+              <span>Chỉ hiện đang tăng</span>
+            </label>
+          </div>
         </div>
-      </div>
+      </section>
+
+      <section id="groupsContainer" class="groups-container" aria-live="polite">
+        <div class="loading-card">
+          <div class="spinner" aria-hidden="true"></div>
+          <p>Đang tải dữ liệu bình chọn từ 1vote...</p>
+        </div>
+      </section>
     </section>
 
-    <section id="groupsContainer" class="groups-container" aria-live="polite">
-      <div class="loading-card">
-        <div class="spinner" aria-hidden="true"></div>
-        <p>Đang tải dữ liệu bình chọn từ 1vote...</p>
-      </div>
+    <section id="chartsView" class="view-panel hidden" aria-label="Biểu đồ tăng trưởng">
+      <article class="chart-panel">
+        <div class="chart-header">
+          <div>
+            <h2>Đường đua tăng trưởng vote</h2>
+            <p class="chart-sub" id="chartSubtitle">Đang tải dữ liệu lịch sử...</p>
+          </div>
+
+          <div class="chart-controls">
+            <div class="segmented" id="chartRangeGroup" role="group" aria-label="Khung thời gian">
+              <button type="button" class="seg-btn active" data-range="all">Từ đầu</button>
+              <button type="button" class="seg-btn" data-range="1h">1H</button>
+              <button type="button" class="seg-btn" data-range="3h">3H</button>
+              <button type="button" class="seg-btn" data-range="12h">12H</button>
+              <button type="button" class="seg-btn" data-range="24h">24H</button>
+            </div>
+
+            <div class="segmented" id="chartModeGroup" role="group" aria-label="Kiểu hiển thị">
+              <button type="button" class="seg-btn active" data-mode="gain">Mức tăng (+vote)</button>
+              <button type="button" class="seg-btn" data-mode="total">Tổng điểm</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="chart-presets">
+          <span class="preset-label">Chọn nhanh:</span>
+          <button type="button" class="chip-action" data-preset="top3">Top 3</button>
+          <button type="button" class="chip-action" data-preset="top5">Top 5</button>
+          <button type="button" class="chip-action" data-preset="top8">Top 8</button>
+          <button type="button" class="chip-action" data-preset="clear">Bỏ chọn</button>
+        </div>
+
+        <div class="artist-chips" id="chartArtistChips"></div>
+
+        <div class="canvas-wrap">
+          <canvas id="voteLineCanvas"></canvas>
+          <div class="chart-tooltip hidden" id="chartTooltip"></div>
+        </div>
+      </article>
+
+      <article class="chart-panel">
+        <div class="chart-header">
+          <div>
+            <h2>Top 10 bứt tốc trong khung đã chọn</h2>
+            <p class="chart-sub" id="raceSubtitle">Xếp hạng theo số vote tăng thêm trong khoảng thời gian đang xem</p>
+          </div>
+        </div>
+        <div id="gainBarsContainer" class="gain-bars"></div>
+      </article>
     </section>
   </main>
 
