@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Làn Sóng Xanh · Bảng Nữ Live Vote</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">LSX</div>
+        <div>
+          <h1>Làn Sóng Xanh · Bảng Nữ <span class="badge-live" id="liveBadge"><span class="dot"></span><span id="liveBadgeText">LIVE</span></span></h1>
+          <p class="subtitle">Theo dõi xếp hạng &amp; tốc độ tăng vote hạng mục Nữ theo thời gian thực</p>
+        </div>
+      </div>
+
+      <div class="status-controls">
+        <div class="meta-pill" title="Lần cập nhật gần nhất từ 1vote">
+          <span class="meta-label">Cập nhật</span>
+          <strong class="mono" id="updatedAt">--:--:--</strong>
+        </div>
+        <div class="meta-pill" title="Chu kỳ làm mới tự động">
+          <span class="meta-label">Sau</span>
+          <strong class="mono" id="countdownText">5s</strong>
+        </div>
+        <button type="button" class="btn btn-secondary" id="toggleAutoBtn" aria-pressed="false">
+          Tạm dừng
+        </button>
+        <button type="button" class="btn btn-primary" id="refreshNowBtn">
+          Làm mới
+        </button>
+      </div>
+    </div>
+    <div class="poll-progress-track" aria-hidden="true">
+      <div class="poll-progress-bar" id="pollProgressBar"></div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <div class="alert-banner hidden" id="staleBanner" role="status">
+      <span class="alert-icon" aria-hidden="true">!</span>
+      <div>
+        <strong>Đang hiển thị dữ liệu cache</strong>
+        <span id="staleMessage">Không thể kết nối tới API nguồn.</span>
+      </div>
+    </div>
+
+    <section class="summary-strip" aria-label="Tổng quan">
+      <article class="stat-card">
+        <span class="stat-label">Ứng viên</span>
+        <strong class="stat-value mono" id="statCandidates">--</strong>
+      </article>
+      <article class="stat-card">
+        <span class="stat-label">Tổng phiếu</span>
+        <strong class="stat-value mono" id="statTotalVotes">--</strong>
+      </article>
+      <article class="stat-card">
+        <span class="stat-label">Đang tăng (gần nhất)</span>
+        <strong class="stat-value mono accent-text" id="statMoving">--</strong>
+      </article>
+      <article class="stat-card" title="Độ dài lịch sử đã lưu để tính mốc 1h / 3h / 12h / 24h">
+        <span class="stat-label">Lịch sử đã ghi</span>
+        <strong class="stat-value mono" id="statHistorySpan">--</strong>
+      </article>
+    </section>
+
+    <section class="toolbar" aria-label="Bộ lọc và tìm kiếm">
+      <div class="category-tabs" id="categoryTabs" role="tablist" aria-label="Chọn hạng mục"></div>
+
+      <div class="filter-row">
+        <label class="search-box">
+          <span class="sr-only">Tìm ứng viên</span>
+          <input
+            type="search"
+            id="searchInput"
+            placeholder="Tìm theo tên ứng viên hoặc ID..."
+            autocomplete="off"
+          >
+        </label>
+
+        <div class="sort-controls">
+          <label class="select-wrap">
+            <span>Sắp xếp</span>
+            <select id="sortSelect">
+              <option value="points">Điểm cao nhất</option>
+              <option value="delta">Tăng gần nhất (delta)</option>
+              <option value="rate">Tốc độ vote/phút</option>
+              <option value="w_1h">Tăng mạnh 1h</option>
+              <option value="w_3h">Tăng mạnh 3h</option>
+              <option value="w_12h">Tăng mạnh 12h</option>
+              <option value="w_24h">Tăng mạnh 24h</option>
+            </select>
+          </label>
+          <label class="checkbox-pill">
+            <input type="checkbox" id="onlyMovingCheck">
+            <span>Chỉ hiện đang tăng</span>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <section id="groupsContainer" class="groups-container" aria-live="polite">
+      <div class="loading-card">
+        <div class="spinner" aria-hidden="true"></div>
+        <p>Đang tải dữ liệu bình chọn từ 1vote...</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer container">
+    <p>Nguồn dữ liệu: <code>1vote.vn</code> · Endpoint nội bộ: <code>/api/votes</code> · Tự động đồng bộ mỗi 5 giây</p>
+  </footer>
+
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</body>
+</html>

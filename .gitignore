@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+vote_state.json
+vote_state.json.tmp
+vote_history.db
+vote_history.db-wal
+vote_history.db-shm
+data/history.json.tmp
