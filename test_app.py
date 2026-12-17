@@ -230,6 +230,13 @@ class VoteTrackerTests(unittest.TestCase):
         finally:
             collect_snapshot.DATA_FILE = orig_data_file
 
+    def test_empty_env_vars_fall_back_to_defaults(self):
+        with patch.dict(os.environ, {"VOTE_API_URL": "", "VOTE_EVENT_ID": ""}):
+            import importlib
+            importlib.reload(collect_snapshot)
+            self.assertTrue(collect_snapshot.API_URL.startswith("https://"))
+            self.assertEqual(collect_snapshot.TARGET_EVENT_ID, "EVENT_jufqd")
+
 
 if __name__ == "__main__":
     unittest.main()

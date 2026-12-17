@@ -9,4 +9,4 @@ services:
       - key: VOTE_EVENT_ID
         value: EVENT_jufqd
       - key: HISTORY_JSON_URL
-        sync: false
+        value: https://raw.githubusercontent.com/Kiacin/lsx-vote-tracker/main/data/history.json

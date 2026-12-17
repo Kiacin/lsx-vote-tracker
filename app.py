@@ -17,18 +17,18 @@ app = Flask(
 )
 CORS(app)
 
-API_URL = os.environ.get(
-    "VOTE_API_URL",
-    "https://eventista-platform-api.1vote.vn/v2/tenants/nIm2rm/candidates",
+API_URL = (
+    os.environ.get("VOTE_API_URL", "").strip()
+    or "https://eventista-platform-api.1vote.vn/v2/tenants/nIm2rm/candidates"
 )
 # Mặc định chỉ lấy hạng mục Nữ (EVENT_jufqd); đặt VOTE_EVENT_ID=all để lấy tất cả
-DEFAULT_EVENT_ID = os.environ.get("VOTE_EVENT_ID", "EVENT_jufqd").strip()
+DEFAULT_EVENT_ID = os.environ.get("VOTE_EVENT_ID", "").strip() or "EVENT_jufqd"
 EVENT_LABELS = {
     "EVENT_jufqd": "Bảng Nữ",
     "EVENT_WigVk": "Bảng Nam",
 }
 STATE_FILE = os.path.join(BASE_DIR, "vote_state.json")
-HISTORY_DB_FILE = os.environ.get("VOTE_DB_PATH", os.path.join(BASE_DIR, "vote_history.db"))
+HISTORY_DB_FILE = os.environ.get("VOTE_DB_PATH", "").strip() or os.path.join(BASE_DIR, "vote_history.db")
 LOCAL_HISTORY_JSON = os.path.join(BASE_DIR, "data", "history.json")
 HISTORY_JSON_URL = os.environ.get("HISTORY_JSON_URL", "").strip()
 

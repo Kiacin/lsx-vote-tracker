@@ -6,11 +6,11 @@ import requests
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_FILE = os.path.join(BASE_DIR, "data", "history.json")
-API_URL = os.environ.get(
-    "VOTE_API_URL",
-    "https://eventista-platform-api.1vote.vn/v2/tenants/nIm2rm/candidates",
+API_URL = (
+    os.environ.get("VOTE_API_URL", "").strip()
+    or "https://eventista-platform-api.1vote.vn/v2/tenants/nIm2rm/candidates"
 )
-TARGET_EVENT_ID = os.environ.get("VOTE_EVENT_ID", "EVENT_jufqd").strip()
+TARGET_EVENT_ID = os.environ.get("VOTE_EVENT_ID", "").strip() or "EVENT_jufqd"
 RETENTION_SEC = 48 * 3600
 
 AUTH_TOKEN = os.getenv("VOTE_TOKEN", "").strip()
