@@ -214,6 +214,35 @@ class VoteTrackerTests(unittest.TestCase):
         self.assertTrue(stats["u1"]["24h"]["partial"])
         self.assertEqual(stats["u1"]["24h"]["delta"], 50)
 
+    def test_short_windows_never_pick_stale_37m_snapshot_across_gap(self):
+        store = vote_app.history_store
+        now = 2_000_000_000
+        # Mô phỏng dữ liệu GitHub Actions cách 37 phút + mới chạy live được 3 phút
+        buckets = [
+            {"ts": now - 37 * 60, "p": {"u1": 1000}},
+            {"ts": now - 180, "p": {"u1": 2400}},
+            {"ts": now - 60, "p": {"u1": 2440}},
+        ]
+        store.import_json_history({"events": {"EVENT_jufqd": buckets}})
+        _, stats = store.compute_window_stats(
+            "EVENT_jufqd",
+            [{"id": "u1", "points": 2450}],
+            now,
+        )
+        u1 = stats["u1"]
+        # 1P lấy đúng mốc 60s -> +10
+        self.assertFalse(u1["1m"]["partial"])
+        self.assertEqual(u1["1m"]["delta"], 10)
+        # 5P/10P/30P lấy mốc 3p (180s), KHÔNG bao giờ nhảy ngược về mốc 37p!
+        self.assertTrue(u1["5m"]["partial"])
+        self.assertEqual(u1["5m"]["ref_age_sec"], 180)
+        self.assertEqual(u1["5m"]["delta"], 50)
+        self.assertEqual(u1["10m"]["ref_age_sec"], 180)
+        self.assertEqual(u1["30m"]["ref_age_sec"], 180)
+        # Trong khi 1H/3H/12H/24H vẫn tính từ mốc 37p -> +1450
+        self.assertEqual(u1["1h"]["delta"], 1450)
+        self.assertEqual(u1["1h"]["ref_age_sec"], 37 * 60)
+
     @patch("app.requests.get")
     def test_api_history_endpoint_returns_chart_series(self, mock_get):
         now = int(vote_app.time.time())

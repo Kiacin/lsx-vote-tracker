@@ -229,24 +229,21 @@ class HistoryStore:
             for label, window_sec in WINDOWS:
                 tolerance = _window_tolerance(window_sec)
                 target_ts = now_int - window_sec
+                min_allowed_ts = target_ts - tolerance
 
                 if cur_pts is None or not series:
-                    deltas[label] = {"ready": False, "delta": None, "ref_age_sec": None}
+                    deltas[label] = {"ready": False, "partial": False, "delta": None, "ref_age_sec": None}
                     continue
 
-                earliest_ts, earliest_pts = series[0]
-                # Nếu chưa đủ độ dài cửa sổ (window_sec - tolerance), dùng mốc sớm nhất làm gốc cộng dồn
-                if earliest_ts > target_ts + tolerance:
-                    deltas[label] = {
-                        "ready": True,
-                        "partial": True,
-                        "delta": int(cur_pts) - int(earliest_pts),
-                        "ref_age_sec": max(1, now_int - earliest_ts),
-                    }
+                # Chỉ xét các mốc nằm trong đúng cửa sổ [now - window - tolerance, now - 1]
+                # để không bao giờ lấy nhầm mốc cũ 37p cho ô 1P/5P/10P/30P.
+                eligible = [item for item in series if min_allowed_ts <= item[0] < now_int]
+                if not eligible:
+                    deltas[label] = {"ready": False, "partial": False, "delta": None, "ref_age_sec": None}
                     continue
 
-                # Ưu tiên snapshot nằm trong vùng sai số chuẩn quanh target_ts
-                in_band = [item for item in series if abs(item[0] - target_ts) <= tolerance]
+                # Ưu tiên snapshot nằm quanh target_ts trong sai số cho phép -> mốc chuẩn (partial=False)
+                in_band = [item for item in eligible if abs(item[0] - target_ts) <= tolerance]
                 if in_band:
                     best_ts, best_pts = min(
                         in_band,
@@ -260,9 +257,8 @@ class HistoryStore:
                     }
                     continue
 
-                # Nếu lịch sử thưa quanh target_ts (ví dụ cron 5p/lần), lấy mốc gần nhất <= target_ts
-                before = [item for item in series if item[0] <= target_ts]
-                ref_ts, ref_pts = before[-1] if before else series[0]
+                # Chưa thu thập đủ độ dài khung trong cửa sổ hợp lệ: lấy mốc sớm nhất trong cửa sổ
+                ref_ts, ref_pts = eligible[0]
                 deltas[label] = {
                     "ready": True,
                     "partial": True,
