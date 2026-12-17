@@ -7,6 +7,10 @@ import time
 import requests
 
 WINDOWS = (
+    ("1m", 60),
+    ("5m", 5 * 60),
+    ("10m", 10 * 60),
+    ("30m", 30 * 60),
     ("1h", 3600),
     ("3h", 3 * 3600),
     ("12h", 12 * 3600),
@@ -17,7 +21,11 @@ DEFAULT_RETENTION_SEC = 48 * 3600
 
 
 def _window_tolerance(window_sec):
-    """Sai số cho phép khi tìm mốc lịch sử (tối đa 15 phút hoặc 15% độ dài khung)."""
+    """Sai số cho phép khi tìm mốc lịch sử cho từng khung phút/giờ."""
+    if window_sec <= 60:
+        return 30
+    if window_sec <= 300:
+        return 60
     return min(900, int(window_sec * 0.15))
 
 
@@ -237,25 +245,29 @@ class HistoryStore:
                     }
                     continue
 
-                # Chọn snapshot gần target_ts nhất (ưu tiên <= target_ts nếu bằng khoảng cách)
-                best_ts, best_pts = min(
-                    series,
-                    key=lambda item: (abs(item[0] - target_ts), 0 if item[0] <= target_ts else 1),
-                )
-                if abs(best_ts - target_ts) > tolerance and best_ts > target_ts:
+                # Ưu tiên snapshot nằm trong vùng sai số chuẩn quanh target_ts
+                in_band = [item for item in series if abs(item[0] - target_ts) <= tolerance]
+                if in_band:
+                    best_ts, best_pts = min(
+                        in_band,
+                        key=lambda item: (abs(item[0] - target_ts), 0 if item[0] <= target_ts else 1),
+                    )
                     deltas[label] = {
                         "ready": True,
-                        "partial": True,
-                        "delta": int(cur_pts) - int(earliest_pts),
-                        "ref_age_sec": max(1, now_int - earliest_ts),
+                        "partial": False,
+                        "delta": int(cur_pts) - int(best_pts),
+                        "ref_age_sec": max(1, now_int - best_ts),
                     }
                     continue
 
+                # Nếu lịch sử thưa quanh target_ts (ví dụ cron 5p/lần), lấy mốc gần nhất <= target_ts
+                before = [item for item in series if item[0] <= target_ts]
+                ref_ts, ref_pts = before[-1] if before else series[0]
                 deltas[label] = {
                     "ready": True,
-                    "partial": False,
-                    "delta": int(cur_pts) - int(best_pts),
-                    "ref_age_sec": max(1, now_int - best_ts),
+                    "partial": True,
+                    "delta": int(cur_pts) - int(ref_pts),
+                    "ref_age_sec": max(1, now_int - ref_ts),
                 }
 
             window_results[cid] = deltas

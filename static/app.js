@@ -13,14 +13,30 @@
     "#c084fc",
   ];
 
+  const MINUTE_WINDOWS = [
+    { key: "1m", label: "1P" },
+    { key: "5m", label: "5P" },
+    { key: "10m", label: "10P" },
+    { key: "30m", label: "30P" },
+  ];
+
+  const HOUR_WINDOWS = [
+    { key: "1h", label: "1H" },
+    { key: "3h", label: "3H" },
+    { key: "12h", label: "12H" },
+    { key: "24h", label: "24H" },
+  ];
+
   const state = {
     groups: [],
     historySpanSec: 0,
     selectedEventId: "all",
-    activeView: "leaderboard", // 'leaderboard' | 'charts'
+    activeView: "leaderboard", // 'leaderboard' | 'hourly' | 'charts'
     searchQuery: "",
     sortBy: "points",
     onlyMoving: false,
+    hourlySearchQuery: "",
+    hourlySortBy: "w_1h",
     autoRefresh: true,
     pollIntervalMs: DEFAULT_POLL_MS,
     nextFetchAt: Date.now() + DEFAULT_POLL_MS,
@@ -52,14 +68,20 @@
     statMoving: document.getElementById("statMoving"),
     statHistorySpan: document.getElementById("statHistorySpan"),
     tabLeaderboardBtn: document.getElementById("tabLeaderboardBtn"),
+    tabHourlyBtn: document.getElementById("tabHourlyBtn"),
     tabChartsBtn: document.getElementById("tabChartsBtn"),
     leaderboardView: document.getElementById("leaderboardView"),
+    hourlyView: document.getElementById("hourlyView"),
     chartsView: document.getElementById("chartsView"),
     categoryTabs: document.getElementById("categoryTabs"),
     searchInput: document.getElementById("searchInput"),
     sortSelect: document.getElementById("sortSelect"),
     onlyMovingCheck: document.getElementById("onlyMovingCheck"),
     groupsContainer: document.getElementById("groupsContainer"),
+    hourlySearchInput: document.getElementById("hourlySearchInput"),
+    hourlySortSelect: document.getElementById("hourlySortSelect"),
+    hourlySpanTag: document.getElementById("hourlySpanTag"),
+    hourlyListContainer: document.getElementById("hourlyListContainer"),
     chartSubtitle: document.getElementById("chartSubtitle"),
     chartRangeGroup: document.getElementById("chartRangeGroup"),
     chartModeGroup: document.getElementById("chartModeGroup"),
@@ -94,7 +116,7 @@
   function formatShortDuration(sec) {
     if (typeof sec !== "number" || sec <= 0) return "";
     if (sec < 60) return `${sec}s`;
-    if (sec < 3600) return `${Math.floor(sec / 60)}m`;
+    if (sec < 3600) return `${Math.floor(sec / 60)}p`;
     return `${Math.floor(sec / 3600)}h`;
   }
 
@@ -490,54 +512,8 @@
         progCol.appendChild(barMeta);
         row.appendChild(progCol);
 
-        // 1h / 3h / 12h / 24h windows column (cộng dồn từ mốc sớm nhất khi chưa đủ giờ)
-        const winCol = document.createElement("div");
-        winCol.className = "windows-col";
-        ["1h", "3h", "12h", "24h"].forEach((wLabel) => {
-          const box = document.createElement("div");
-          box.className = "win-box";
-
-          const lbl = document.createElement("span");
-          lbl.className = "win-label mono";
-          const wd = c.window_deltas && c.window_deltas[wLabel];
-
-          if (wd && wd.ready && wd.partial && typeof wd.ref_age_sec === "number") {
-            lbl.classList.add("partial");
-            lbl.textContent = `${wLabel.toUpperCase()}·${formatShortDuration(wd.ref_age_sec)}`;
-          } else {
-            lbl.textContent = wLabel.toUpperCase();
-          }
-          box.appendChild(lbl);
-
-          const val = document.createElement("span");
-          val.className = "win-val mono";
-
-          if (wd && wd.ready && typeof wd.delta === "number") {
-            if (wd.delta > 0) {
-              val.classList.add("up");
-              val.textContent = `+${formatNumber(wd.delta)}`;
-            } else if (wd.delta < 0) {
-              val.classList.add("down");
-              val.textContent = formatNumber(wd.delta);
-            } else {
-              val.classList.add("flat");
-              val.textContent = "0";
-            }
-            if (typeof wd.ref_age_sec === "number") {
-              box.title = wd.partial
-                ? `Chưa đủ ${wLabel} — đang tính từ mốc sớm nhất (${formatDuration(wd.ref_age_sec)} trước)`
-                : `So với ${formatDuration(wd.ref_age_sec)} trước`;
-            }
-          } else {
-            val.classList.add("pending");
-            val.textContent = "--";
-            box.title = "Đang thu thập mốc đầu tiên";
-          }
-
-          box.appendChild(val);
-          winCol.appendChild(box);
-        });
-        row.appendChild(winCol);
+        // 1p / 5p / 10p / 30p windows column (cộng dồn từ mốc sớm nhất khi chưa đủ phút)
+        row.appendChild(buildWindowsGrid(c, MINUTE_WINDOWS, "windows-col"));
 
         const ptsCol = document.createElement("div");
         ptsCol.className = "points-col";
@@ -575,6 +551,138 @@
     }
 
     updateSummary(visibleCandidateCount, visibleVotesSum, visibleMovingCount);
+  }
+
+  function buildWindowsGrid(candidate, specs, className) {
+    const winCol = document.createElement("div");
+    winCol.className = className;
+
+    specs.forEach(({ key, label }) => {
+      const box = document.createElement("div");
+      box.className = "win-box";
+
+      const lbl = document.createElement("span");
+      lbl.className = "win-label mono";
+      const wd = candidate.window_deltas && candidate.window_deltas[key];
+
+      if (wd && wd.ready && wd.partial && typeof wd.ref_age_sec === "number") {
+        lbl.classList.add("partial");
+        lbl.textContent = `${label}·${formatShortDuration(wd.ref_age_sec)}`;
+      } else {
+        lbl.textContent = label;
+      }
+      box.appendChild(lbl);
+
+      const val = document.createElement("span");
+      val.className = "win-val mono";
+
+      if (wd && wd.ready && typeof wd.delta === "number") {
+        if (wd.delta > 0) {
+          val.classList.add("up");
+          val.textContent = `+${formatNumber(wd.delta)}`;
+        } else if (wd.delta < 0) {
+          val.classList.add("down");
+          val.textContent = formatNumber(wd.delta);
+        } else {
+          val.classList.add("flat");
+          val.textContent = "0";
+        }
+        if (typeof wd.ref_age_sec === "number") {
+          box.title = wd.partial
+            ? `Chưa đủ ${label} — đang tính từ mốc ${formatDuration(wd.ref_age_sec)} trước`
+            : `So với ${formatDuration(wd.ref_age_sec)} trước`;
+        }
+      } else {
+        val.classList.add("pending");
+        val.textContent = "--";
+        box.title = "Đang thu thập mốc đầu tiên";
+      }
+
+      box.appendChild(val);
+      winCol.appendChild(box);
+    });
+
+    return winCol;
+  }
+
+  function renderHourlyView() {
+    els.hourlyListContainer.replaceChildren();
+    els.hourlySpanTag.textContent = state.historySpanSec > 0
+      ? `Lịch sử: ${formatDuration(state.historySpanSec)}`
+      : "Mới bắt đầu";
+
+    const rawCandidates = state.groups.flatMap((g) =>
+      (Array.isArray(g.candidates) ? g.candidates : []).map((c, idx) => ({
+        ...c,
+        baseRank: idx + 1,
+      }))
+    );
+
+    const q = state.hourlySearchQuery.trim().toLowerCase();
+    let list = rawCandidates.filter((c) => {
+      if (!q) return true;
+      return (c.name || "").toLowerCase().includes(q) || (c.id || "").toLowerCase().includes(q);
+    });
+
+    if (state.hourlySortBy.startsWith("w_")) {
+      const wKey = state.hourlySortBy.slice(2);
+      list = [...list].sort(
+        (a, b) => (getWindowDelta(b, wKey) ?? -Infinity) - (getWindowDelta(a, wKey) ?? -Infinity)
+      );
+    }
+
+    if (!list.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty-card";
+      empty.textContent = "Không có dữ liệu phù hợp.";
+      els.hourlyListContainer.appendChild(empty);
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    list.forEach((c) => {
+      const row = document.createElement("div");
+      row.className = "hourly-row";
+
+      const rankCol = document.createElement("div");
+      rankCol.className = "rank-col";
+      const rankBadge = document.createElement("div");
+      rankBadge.className = `rank-badge mono${c.baseRank <= 3 ? ` top-${c.baseRank}` : ""}`;
+      rankBadge.textContent = `#${c.baseRank}`;
+      rankCol.appendChild(rankBadge);
+      row.appendChild(rankCol);
+
+      const idCol = document.createElement("div");
+      idCol.className = "identity-col";
+      idCol.appendChild(createAvatarElement(c));
+      const nameBlock = document.createElement("div");
+      nameBlock.className = "name-block";
+      const candName = document.createElement("div");
+      candName.className = "cand-name";
+      candName.textContent = c.name || "(Chưa có tên)";
+      const candSub = document.createElement("div");
+      candSub.className = "cand-sub mono";
+      candSub.textContent = `Tổng: ${formatNumber(c.points)} · ID ${c.id}`;
+      nameBlock.appendChild(candName);
+      nameBlock.appendChild(candSub);
+      idCol.appendChild(nameBlock);
+      row.appendChild(idCol);
+
+      row.appendChild(buildWindowsGrid(c, HOUR_WINDOWS, "hourly-windows"));
+
+      const ptsCol = document.createElement("div");
+      ptsCol.className = "points-col";
+      const ptsVal = document.createElement("div");
+      ptsVal.className = "points-value mono";
+      ptsVal.textContent = formatNumber(c.points);
+      ptsCol.appendChild(ptsVal);
+      ptsCol.appendChild(buildDeltaPill(c));
+      row.appendChild(ptsCol);
+
+      frag.appendChild(row);
+    });
+
+    els.hourlyListContainer.appendChild(frag);
   }
 
   function updateSummary(candidatesCount, totalVotes, movingCount) {
@@ -946,13 +1054,24 @@
   function switchView(viewName) {
     state.activeView = viewName;
     const isBoard = viewName === "leaderboard";
+    const isHourly = viewName === "hourly";
+    const isCharts = viewName === "charts";
+
     els.leaderboardView.classList.toggle("hidden", !isBoard);
-    els.chartsView.classList.toggle("hidden", isBoard);
+    els.hourlyView.classList.toggle("hidden", !isHourly);
+    els.chartsView.classList.toggle("hidden", !isCharts);
+
     els.tabLeaderboardBtn.classList.toggle("active", isBoard);
-    els.tabChartsBtn.classList.toggle("active", !isBoard);
+    els.tabHourlyBtn.classList.toggle("active", isHourly);
+    els.tabChartsBtn.classList.toggle("active", isCharts);
+
     els.tabLeaderboardBtn.setAttribute("aria-selected", String(isBoard));
-    els.tabChartsBtn.setAttribute("aria-selected", String(!isBoard));
-    if (!isBoard) {
+    els.tabHourlyBtn.setAttribute("aria-selected", String(isHourly));
+    els.tabChartsBtn.setAttribute("aria-selected", String(isCharts));
+
+    if (isHourly) {
+      renderHourlyView();
+    } else if (isCharts) {
       fetchChartHistory();
     }
   }
@@ -1019,7 +1138,9 @@
       updateLiveBadge(Boolean(data.stale));
       renderTabs();
       renderGroups();
-      if (state.activeView === "charts") {
+      if (state.activeView === "hourly") {
+        renderHourlyView();
+      } else if (state.activeView === "charts") {
         fetchChartHistory();
       }
     } catch (err) {
@@ -1078,7 +1199,18 @@
   });
 
   els.tabLeaderboardBtn.addEventListener("click", () => switchView("leaderboard"));
+  els.tabHourlyBtn.addEventListener("click", () => switchView("hourly"));
   els.tabChartsBtn.addEventListener("click", () => switchView("charts"));
+
+  els.hourlySearchInput.addEventListener("input", (e) => {
+    state.hourlySearchQuery = e.target.value;
+    renderHourlyView();
+  });
+
+  els.hourlySortSelect.addEventListener("change", (e) => {
+    state.hourlySortBy = e.target.value;
+    renderHourlyView();
+  });
 
   els.chartRangeGroup.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-range]");

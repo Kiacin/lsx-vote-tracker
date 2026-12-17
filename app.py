@@ -33,8 +33,8 @@ LOCAL_HISTORY_JSON = os.path.join(BASE_DIR, "data", "history.json")
 HISTORY_JSON_URL = os.environ.get("HISTORY_JSON_URL", "").strip()
 
 POLL_INTERVAL_SEC = 5.0
-BG_POLL_SEC = float(os.environ.get("BG_POLL_SEC", "15"))
-HISTORY_SAMPLE_SEC = int(os.environ.get("HISTORY_SAMPLE_SEC", "60"))
+BG_POLL_SEC = float(os.environ.get("BG_POLL_SEC", "10"))
+HISTORY_SAMPLE_SEC = int(os.environ.get("HISTORY_SAMPLE_SEC", "20"))
 HISTORY_SYNC_SEC = int(os.environ.get("HISTORY_SYNC_SEC", "300"))
 
 # Tùy chọn: dán JWT (không kèm "Bearer ") vào biến môi trường VOTE_TOKEN nếu API yêu cầu
@@ -322,6 +322,7 @@ def get_votes():
 
 
 RANGE_SECONDS = {
+    "30m": 30 * 60,
     "1h": 3600,
     "3h": 3 * 3600,
     "12h": 12 * 3600,

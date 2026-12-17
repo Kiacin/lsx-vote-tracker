@@ -73,6 +73,9 @@
       <button type="button" class="view-tab active" id="tabLeaderboardBtn" role="tab" aria-selected="true">
         Bảng xếp hạng
       </button>
+      <button type="button" class="view-tab" id="tabHourlyBtn" role="tab" aria-selected="false">
+        Theo giờ (1h–24h)
+      </button>
       <button type="button" class="view-tab" id="tabChartsBtn" role="tab" aria-selected="false">
         Biểu đồ tăng trưởng
       </button>
@@ -100,10 +103,10 @@
                 <option value="points">Điểm cao nhất</option>
                 <option value="delta">Tăng gần nhất (delta)</option>
                 <option value="rate">Tốc độ vote/phút</option>
-                <option value="w_1h">Tăng mạnh 1h</option>
-                <option value="w_3h">Tăng mạnh 3h</option>
-                <option value="w_12h">Tăng mạnh 12h</option>
-                <option value="w_24h">Tăng mạnh 24h</option>
+                <option value="w_1m">Tăng mạnh 1p</option>
+                <option value="w_5m">Tăng mạnh 5p</option>
+                <option value="w_10m">Tăng mạnh 10p</option>
+                <option value="w_30m">Tăng mạnh 30p</option>
               </select>
             </label>
             <label class="checkbox-pill">
@@ -122,6 +125,46 @@
       </section>
     </section>
 
+    <section id="hourlyView" class="view-panel hidden" aria-label="Thống kê theo giờ">
+      <div class="filter-row">
+        <label class="search-box">
+          <span class="sr-only">Tìm ứng viên trong bảng giờ</span>
+          <input
+            type="search"
+            id="hourlySearchInput"
+            placeholder="Tìm ứng viên theo tên hoặc ID..."
+            autocomplete="off"
+          >
+        </label>
+
+        <div class="sort-controls">
+          <label class="select-wrap">
+            <span>Sắp xếp</span>
+            <select id="hourlySortSelect">
+              <option value="w_1h">Tăng mạnh 1h</option>
+              <option value="w_3h">Tăng mạnh 3h</option>
+              <option value="w_12h">Tăng mạnh 12h</option>
+              <option value="w_24h">Tăng mạnh 24h</option>
+              <option value="points">Điểm hiện tại</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <article class="group-card">
+        <div class="group-header">
+          <div class="group-title-wrap">
+            <h2 class="group-title">Tăng trưởng theo giờ (1h · 3h · 12h · 24h)</h2>
+            <span class="group-id-tag mono" id="hourlySpanTag">--</span>
+          </div>
+          <div class="group-meta">
+            <span>Cộng dồn từ mốc sớm nhất cho tới khi đủ từng khung giờ</span>
+          </div>
+        </div>
+        <div id="hourlyListContainer" class="candidate-list"></div>
+      </article>
+    </section>
+
     <section id="chartsView" class="view-panel hidden" aria-label="Biểu đồ tăng trưởng">
       <article class="chart-panel">
         <div class="chart-header">
@@ -133,6 +176,7 @@
           <div class="chart-controls">
             <div class="segmented" id="chartRangeGroup" role="group" aria-label="Khung thời gian">
               <button type="button" class="seg-btn active" data-range="all">Từ đầu</button>
+              <button type="button" class="seg-btn" data-range="30m">30P</button>
               <button type="button" class="seg-btn" data-range="1h">1H</button>
               <button type="button" class="seg-btn" data-range="3h">3H</button>
               <button type="button" class="seg-btn" data-range="12h">12H</button>

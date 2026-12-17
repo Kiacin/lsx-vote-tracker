@@ -40,6 +40,7 @@ class VoteTrackerTests(unittest.TestCase):
         html = res.get_data(as_text=True)
         self.assertIn("Làn Sóng Xanh", html)
         self.assertIn("statHistorySpan", html)
+        self.assertIn("tabHourlyBtn", html)
         self.assertIn("voteLineCanvas", html)
         self.assertNotIn("pollProgressBar", html)
         self.assertIn("/static/styles.css", html)
@@ -164,9 +165,13 @@ class VoteTrackerTests(unittest.TestCase):
             {"ts": now - 12 * 3600, "p": {"u1": 1500}},
             {"ts": now - 3 * 3600, "p": {"u1": 1800}},
             {"ts": now - 1 * 3600, "p": {"u1": 1950}},
+            {"ts": now - 30 * 60, "p": {"u1": 2000}},
+            {"ts": now - 10 * 60, "p": {"u1": 2050}},
+            {"ts": now - 5 * 60, "p": {"u1": 2070}},
+            {"ts": now - 60, "p": {"u1": 2090}},
         ]
         inserted = store.import_json_history({"events": {"EVENT_jufqd": buckets}})
-        self.assertEqual(inserted, 4)
+        self.assertEqual(inserted, 8)
 
         span_sec, stats = store.compute_window_stats(
             "EVENT_jufqd",
@@ -175,6 +180,11 @@ class VoteTrackerTests(unittest.TestCase):
         )
         self.assertGreaterEqual(span_sec, 24 * 3600)
         u1 = stats["u1"]
+        self.assertEqual(u1["1m"]["delta"], 10)
+        self.assertFalse(u1["1m"]["partial"])
+        self.assertEqual(u1["5m"]["delta"], 30)
+        self.assertEqual(u1["10m"]["delta"], 50)
+        self.assertEqual(u1["30m"]["delta"], 100)
         self.assertTrue(u1["1h"]["ready"])
         self.assertEqual(u1["1h"]["delta"], 150)
         self.assertTrue(u1["3h"]["ready"])
